@@ -3,13 +3,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, getSetting, setSetting, uid } from './db.mjs';
-import { handleInboundMessage, getAutoReplyConfig, saveAutoReplyConfig, pickRuleReply } from './inbound.mjs';
+import { db, getSetting, localDate, setSetting, uid } from './db.mjs';
+import { handleInboundMessage, getAutoReplyConfig, saveAutoReplyConfig, pickRuleReply, pauseAutomation, resumeAutomation } from './inbound.mjs';
 import {
   securityHeadersMiddleware,
   strictCorsMiddleware,
   requireAuthMiddleware,
   registerAuthRoutes,
+  mcpRateLimiter,
 } from './auth-security.mjs';
 import {
   callBYOK,
@@ -21,11 +22,12 @@ import {
   generateProposalForContact,
 } from './ai.mjs';
 import { NICHE_PACKS, queryDataJudProcess, auditLeadWebsite, runNutriAssessment } from './packs.mjs';
-import { connectWhatsApp, disconnectWhatsApp, sendWhatsAppAudio } from './baileys.mjs';
+import { connectWhatsApp, disconnectWhatsApp, resumeSavedSession, sendWhatsAppAudio } from './baileys.mjs';
 import {
   sendWhatsAppTextUnified as sendWhatsAppText,
   getWhatsAppStatusUnified as getWhatsAppStatus,
   registerWhatsAppWebhookRoutes,
+  getActiveWhatsAppProvider,
 } from './whatsapp-dispatcher.mjs';
 import { handleMcpRequest, MCP_TOOLS } from './mcp.mjs';
 import { generatePixCharge } from './pix.mjs';
@@ -53,9 +55,25 @@ const PORT = Number(process.env.PORT || 4180);
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+// Confia no X-Forwarded-* só quando quem conecta é um proxy da rede local ou
+// privada (Traefik do Dokploy, Nginx na mesma máquina, rede do Docker). Quem
+// acessa direto por http://IP:4180 não consegue forjar IP nem protocolo.
+// Proxy em outro endereço: TRUST_PROXY=<ip ou número de saltos>.
+const TRUST_PROXY = process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal';
+app.set('trust proxy', /^\d+$/.test(TRUST_PROXY) ? Number(TRUST_PROXY) : TRUST_PROXY === 'true' ? true : TRUST_PROXY);
 app.use(securityHeadersMiddleware);
 app.use(strictCorsMiddleware);
+// Corpo de requisição comprimido em Brotli (Content-Encoding: br) é recusado antes de ser lido:
+// o decodificador Brotli do Node (1.0.3 a 1.2.0) tem falha crítica (CVE-2026-111497, "node2shell").
+// Navegador, WhatsApp, Meta e Pix não mandam corpo comprimido; só gzip/deflate continuam aceitos.
+app.use((req, res, next) => {
+  const enc = String(req.headers['content-encoding'] || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+  if (enc.some((e) => !['identity', 'gzip', 'x-gzip', 'deflate'].includes(e))) {
+    res.setHeader('Connection', 'close');
+    return res.status(415).json({ ok: false, error: 'Codificação de corpo não aceita.' });
+  }
+  next();
+});
 const captureTrackingBody = (req, _res, buffer) => {
   if (req.path === '/t/collect') req.trackingRawBody = buffer;
   if (req.path === '/api/whatsapp/webhook') req.rawBody = buffer; // assinatura da Meta é sobre os bytes crus
@@ -68,7 +86,7 @@ const MEDIA_DIR = path.resolve(__dirname, '..', 'data', 'media');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
 // --- MCP Endpoint (JSON-RPC 2.0 + Bearer token) ---
-app.post('/mcp', handleMcpRequest);
+app.post('/mcp', mcpRateLimiter, handleMcpRequest);
 app.get('/api/mcp/info', (_req, res) => {
   res.json({
     endpoint: `http://127.0.0.1:${PORT}/mcp`,
@@ -83,8 +101,22 @@ app.post('/api/mcp/rotate-token', (_req, res) => {
 });
 
 // --- Static audio & media files (TTS / mic recordings / photos) ---
-app.use('/api/audio', express.static(AUDIO_DIR));
-app.use('/api/media', express.static(MEDIA_DIR));
+// Arquivos que chegaram de fora: abertos numa "caixa de areia" (sem script, sem formulário, sem página),
+// e o que não é foto ou áudio é sempre baixado, nunca aberto no navegador com a sessão do atendente.
+const INLINE_MEDIA = /\.(jpe?g|png|webp|ogg|mp3|m4a|wav|webm)$/i;
+const mediaStaticOptions = {
+  dotfiles: 'deny',
+  index: false,
+  redirect: false,
+  setHeaders(res, filePath) {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; sandbox");
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    if (!INLINE_MEDIA.test(filePath)) res.setHeader('Content-Disposition', 'attachment');
+  },
+};
+app.use('/api/audio', express.static(AUDIO_DIR, mediaStaticOptions));
+app.use('/api/media', express.static(MEDIA_DIR, mediaStaticOptions));
 
 // --- Rastreamento de origem (UTM / gclid) + Base de clientes ---
 registerTrackingRoutes(app, {
@@ -154,13 +186,13 @@ app.get('/api/kanban/history', (req, res) => {
 });
 
 function computeDailyClose() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const fin1d = computeFinancialOverview({ days: 1 });
   const fin30d = computeFinancialOverview({ days: 30 });
   const allOrders = db.prepare("SELECT * FROM orders WHERE op_stage != 'cancelado' ORDER BY created_at DESC").all();
-  const todayOrders = allOrders.filter((o) => String(o.created_at || '').startsWith(today));
+  const todayOrders = allOrders.filter((o) => o.created_at && localDate(o.created_at) === today);
   const allExpenses = db.prepare('SELECT * FROM expenses ORDER BY created_at DESC').all();
-  const todayExpenses = allExpenses.filter((e) => String(e.created_at || '').startsWith(today));
+  const todayExpenses = allExpenses.filter((e) => e.created_at && localDate(e.created_at) === today);
 
   // Alinhado com Financeiro 3.0: diferencia caixa efetivo de competência/faturamento
   const totalSales = Number(fin1d.summary?.billedBrl ?? 0);
@@ -218,6 +250,16 @@ function computeDailyClose() {
 }
 
 // --- Bootstrap (single initial fetch for fast UI) ---
+// Lista leve de contatos: a tela de conversas consulta a cada poucos segundos para mostrar mensagens novas.
+app.get('/api/contacts', (_req, res) => {
+  res.json(
+    db.prepare('SELECT * FROM contacts ORDER BY sort_order ASC, COALESCE(last_message_at, created_at) DESC').all().map((c) => ({
+      ...c,
+      dossier: JSON.parse(c.dossier_json || '{}'),
+    }))
+  );
+});
+
 app.get('/api/bootstrap', async (req, res) => {
   const days = Math.max(1, Math.min(365, Number(req.query?.days) || 30));
   const origin = `${req.protocol}://${req.get('host')}`;
@@ -349,8 +391,8 @@ app.post('/api/whatsapp/connect', async (_req, res) => res.json(await connectWha
 app.post('/api/whatsapp/disconnect', async (req, res) => res.json(await disconnectWhatsApp(Boolean(req.body?.wipe))));
 
 registerWhatsAppWebhookRoutes(app, {
-  onIncomingMessage: ({ phone, name, text }) =>
-    handleInboundMessage({ phone, name, text, send: (reply) => sendWhatsAppText(phone, reply) }),
+  onIncomingMessage: ({ phone, name, text, waId }) =>
+    handleInboundMessage({ phone, name, text, waId, send: (reply) => sendWhatsAppText(phone, reply) }),
 });
 
 // --- Resposta automática por regras ---
@@ -846,7 +888,7 @@ app.post('/api/custom-tools/:id/test', async (req, res) => {
       opts.body = bodyTemplate.replaceAll('{{input}}', param);
       if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     }
-    const r = await fetch(finalUrl, opts);
+    const r = await fetch(finalUrl, opts); // URL configurada pelo admin: pode ser um serviço local (n8n etc.)
     const ms = Date.now() - started;
     const contentType = r.headers.get('content-type') || '';
     if (tool.expectBinary) {
@@ -1012,7 +1054,9 @@ app.post('/api/contacts/:id/pix', async (req, res) => {
     'INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
   ).run(mid, contact.id, 'human', 'Cobrança Pix', msgBody, JSON.stringify({ pix, ...wa }), now);
   db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
-  res.json({ ok: true, messageId: mid, pix, ...wa });
+  // Cobrança mandada pelo atendente: ele está na conversa, a IA não responde por cima.
+  const aiPausedUntil = pauseAutomation(contact.id);
+  res.json({ ok: true, messageId: mid, pix, aiPausedUntil, ...wa });
 });
 
 app.post('/api/contacts/:id/send', async (req, res) => {
@@ -1033,13 +1077,27 @@ app.post('/api/contacts/:id/send', async (req, res) => {
     return res.json({ ok: true, simulated: true, aiReply });
   }
 
-  const wa = await sendWhatsAppText(contact.phone, text);
+  const wa = await sendWhatsAppText(contact.phone, text, { typing: false }); // escrita pelo atendente: sai na hora
   const mid = uid('msg');
   db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
     mid, contact.id, 'human', 'Você', text, JSON.stringify(wa), now
   );
   db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
-  res.json({ ok: true, messageId: mid, ...wa });
+  // O atendente assumiu: a IA e as regras param neste contato por um tempo (configurável).
+  const aiPausedUntil = pauseAutomation(contact.id);
+  res.json({ ok: true, messageId: mid, aiPausedUntil, ...wa });
+});
+
+// Pausar ou devolver a conversa para a automação (botão na conversa).
+app.post('/api/contacts/:id/automation', (req, res) => {
+  const contact = db.prepare('SELECT id FROM contacts WHERE id = ?').get(req.params.id);
+  if (!contact) return res.status(404).json({ ok: false, error: 'Contato não encontrado' });
+  if (req.body?.paused) {
+    const until = pauseAutomation(contact.id, req.body?.hours ?? (getAutoReplyConfig().humanPauseHours || 12));
+    return res.json({ ok: true, aiPausedUntil: until });
+  }
+  resumeAutomation(contact.id);
+  res.json({ ok: true, aiPausedUntil: null });
 });
 
 // --- Upload de áudio gravado pelo microfone do usuário ---
@@ -1169,12 +1227,15 @@ app.post('/api/contacts/:id/image-upload', async (req, res) => {
   res.json({ ok: true, messageId: mid, imageUrl, vision });
 });
 
-app.post('/api/contacts/:id/followup', async (req, res) => {
-  const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(req.params.id);
-  if (!contact) return res.status(404).json({ error: 'Contato não encontrado' });
+// Texto do follow-up: com chave de IA, a IA escreve usando o modelo do painel como base;
+// sem chave, vai o próprio modelo com {nome} e {assunto} preenchidos.
+async function buildFollowupText(contact) {
   const dossier = JSON.parse(contact.dossier_json || '{}');
+  const primeiro = String(contact.name || '').split(' ')[0] || '';
+  const assunto = dossier.pain && dossier.pain !== 'Em levantamento' ? dossier.pain : 'seu projeto';
+  const modelo = getAutoReplyConfig().followup.text;
   const aiRes = await callBYOK({
-    system: 'Escreva um follow-up curto (2-3 linhas) e inteligente para WhatsApp baseado no dossiê do cliente. Nunca diga "oi sumiu".',
+    system: `Escreva um follow-up curto (2-3 linhas) e inteligente para WhatsApp baseado no dossiê do cliente. Nunca diga "oi sumiu". Use este modelo do usuário como base de tom e conteúdo: ${modelo}`,
     messages: [{ role: 'user', content: `Cliente: ${contact.name}\nEstágio: ${contact.stage}\nDossiê: ${JSON.stringify(dossier)}` }],
     maxTokens: 180,
     telemetry: {
@@ -1185,10 +1246,22 @@ app.post('/api/contacts/:id/followup', async (req, res) => {
       contextParts: { crm: JSON.stringify(dossier) },
     },
   });
-  const text =
-    aiRes.ok && aiRes.text
-      ? aiRes.text.trim()
-      : `Oi ${contact.name.split(' ')[0]}! Lembrei do ponto que conversamos (${dossier.pain || 'seu projeto'}) — consegui separar um horário rápido essa semana pra te mostrar como resolvemos isso sem complicação. Faz sentido pra você?`;
+  if (aiRes.ok && aiRes.text?.trim()) return { text: aiRes.text.trim(), source: 'ia' };
+  return { text: modelo.replaceAll('{nome}', primeiro).replaceAll('{assunto}', assunto).trim(), source: 'modelo' };
+}
+
+// Rascunho: não envia nada. A tela coloca o texto no campo para o atendente ajustar e enviar.
+app.post('/api/contacts/:id/followup/draft', async (req, res) => {
+  const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(req.params.id);
+  if (!contact) return res.status(404).json({ error: 'Contato não encontrado' });
+  res.json({ ok: true, ...(await buildFollowupText(contact)) });
+});
+
+// Envio direto (API/integrações). Aceita um texto pronto em body.text.
+app.post('/api/contacts/:id/followup', async (req, res) => {
+  const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(req.params.id);
+  if (!contact) return res.status(404).json({ error: 'Contato não encontrado' });
+  const text = String(req.body?.text || '').trim() || (await buildFollowupText(contact)).text;
   const wa = await sendWhatsAppText(contact.phone, text);
   const now = new Date().toISOString();
   db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
@@ -1350,6 +1423,9 @@ app.post('/api/orders', (req, res) => {
   let prod = product_id ? db.prepare('SELECT * FROM products WHERE id = ?').get(product_id) : null;
   const finalItem = item_name || prod?.name || 'Pedido';
   const finalAmount = total_amount !== undefined && total_amount !== '' ? Number(total_amount) : (prod ? Number(prod.price) * qty : 0);
+  if (!Number.isFinite(finalAmount) || finalAmount < 0) {
+    return res.status(400).json({ ok: false, error: 'Valor do pedido inválido: informe um número maior ou igual a zero.' });
+  }
   const finalCustomer = customer_name || (contact_id ? db.prepare('SELECT name FROM contacts WHERE id = ?').get(contact_id)?.name : '') || 'Cliente avulso';
 
   const id = uid('ord');
@@ -1407,6 +1483,10 @@ app.patch('/api/orders/:id', (req, res) => {
   const cur = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id);
   if (!cur) return res.status(404).json({ ok: false, error: 'Pedido não encontrado' });
   const { op_stage, notes, quantity, total_amount, toIndex } = req.body || {};
+  // Valida antes de mexer em etapa/estoque, para não aplicar metade do PATCH.
+  if (total_amount !== undefined && !(Number.isFinite(Number(total_amount)) && Number(total_amount) >= 0)) {
+    return res.status(400).json({ ok: false, error: 'Valor do pedido inválido: informe um número maior ou igual a zero.' });
+  }
 
   let moveResult = null;
   if (op_stage !== undefined && op_stage !== cur.op_stage) {
@@ -1427,13 +1507,33 @@ app.patch('/api/orders/:id', (req, res) => {
     const nextQty = quantity !== undefined ? Math.max(1, Number(quantity) || 1) : cur.quantity;
     const nextAmount = total_amount !== undefined ? Number(total_amount) : cur.total_amount;
     const nextNotes = notes !== undefined ? String(notes) : cur.notes;
-    db.prepare('UPDATE orders SET quantity = ?, total_amount = ?, notes = ?, updated_at = ? WHERE id = ?').run(
-      nextQty,
-      nextAmount,
-      nextNotes,
-      new Date().toISOString(),
-      cur.id
-    );
+    const latest = db.prepare('SELECT * FROM orders WHERE id = ?').get(cur.id);
+    const stockTouched = latest.product_id && ['reserved', 'deducted'].includes(latest.stock_state);
+    try {
+      db.exec('BEGIN');
+      // Quantidade mudou com estoque já reservado/baixado: desfaz o movimento da quantidade
+      // antiga e refaz com a nova (o retrato de composição/custo é refeito junto).
+      if (stockTouched && nextQty !== Number(latest.quantity)) {
+        applyOrderStockLifecycle(latest, 'canceled', { actor: 'owner', skipTransaction: true });
+        db.prepare('DELETE FROM order_item_snapshots WHERE order_id = ?').run(cur.id);
+        const reopened = { ...db.prepare('SELECT * FROM orders WHERE id = ?').get(cur.id), quantity: nextQty };
+        const redo = applyOrderStockLifecycle(reopened, 'created', { actor: 'owner', skipTransaction: true });
+        if (latest.stock_state === 'deducted' && redo.stockState !== 'deducted') {
+          applyOrderStockLifecycle({ ...reopened, stock_state: redo.stockState }, 'confirmed', { actor: 'owner', skipTransaction: true });
+        }
+      }
+      db.prepare('UPDATE orders SET quantity = ?, total_amount = ?, notes = ?, updated_at = ? WHERE id = ?').run(
+        nextQty,
+        nextAmount,
+        nextNotes,
+        new Date().toISOString(),
+        cur.id
+      );
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      return res.status(400).json({ ok: false, error: err.message });
+    }
     // Se houver título financeiro ainda sem pagamento, mantém o valor sincronizado
     const entry = db.prepare("SELECT * FROM fin_entries WHERE origin_type = 'order' AND (order_id = ? OR origin_ref_id = ?)").get(cur.id, cur.id);
     if (entry && Number(entry.paid_cents || 0) === 0 && entry.status !== 'canceled') {
@@ -1590,6 +1690,10 @@ const HOST = process.env.HOST || '0.0.0.0';
 app.listen(PORT, HOST, () => {
   console.log(`[ZapFlow OS] rodando em http://127.0.0.1:${PORT} (bind ${HOST})`);
   console.log(`[ZapFlow OS] MCP server em http://127.0.0.1:${PORT}/mcp`);
+  // Depois de reiniciar (deploy, queda de energia), o WhatsApp por QR volta sozinho.
+  if (process.env.NODE_ENV !== 'test' && getActiveWhatsAppProvider() === 'baileys') {
+    resumeSavedSession().catch((err) => console.error('[baileys] não reconectou a sessão salva:', err?.message || err));
+  }
 });
 
 // Aponte o proxy HTTPS público somente para esta porta opcional.

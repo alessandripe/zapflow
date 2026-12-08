@@ -1,3 +1,13 @@
+<p align="center"><a href="#bugs-e-prs"><img src="https://img.shields.io/badge/%F0%9F%90%9E%20Bugs%20e%20PRs-leia%20antes%20de%20abrir-ef4444?style=for-the-badge" alt="Bugs e PRs: leia antes de abrir"></a></p>
+
+> [!IMPORTANT]
+> **Arrumamos a casa (04/12/2026).** O histórico do repositório foi reorganizado. Se você já tinha baixado o ZapFlow e o `git pull` der erro, rode uma vez dentro da pasta:
+> ```
+> git fetch origin
+> git reset --hard origin/main
+> ```
+> Atenção: isso descarta alterações que você tenha feito no código. Depois disso o `git pull` volta a funcionar normalmente.
+
 <div align="center">
 
 <img src="docs/assets/zapflow-icon.svg" width="112" alt="ZapFlow OS" />
@@ -9,7 +19,7 @@
 Atendimento, funil, Pix, agenda e agentes de IA no mesmo lugar, sem mensalidade.
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square)](./LICENSE)
-[![Node 20+](https://img.shields.io/badge/node-20%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![React 19](https://img.shields.io/badge/react-19-4f46e5?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![WhatsApp](https://img.shields.io/badge/WhatsApp-QR%20%2B%20API%20oficial-25D366?style=flat-square&logo=whatsapp&logoColor=white)](#whatsapp)
 [![Open source](https://img.shields.io/badge/open%20source-0800-d8f852?style=flat-square)](#)
@@ -65,7 +75,12 @@ O instalador confere o Node.js antes de tudo: se não tiver, instala; se for ant
 
 ## Atualizações
 
-- **02/12/2026 · Docker e Dokploy.** O ZapFlow agora sobe com um comando no Docker, ou direto do GitHub no Dokploy, com os dados num volume. A ideia e a primeira versão vieram do [@Isaaccelso](https://github.com/Isaaccelso) no [PR #1](https://github.com/matheusmongarde/zapflow/pull/1). Valeu, Isaac!
+- **04/12/2026 · Casa arrumada e blindada. 🚀 Amanhã (05/12) sai uma MEGA atualização!** Hoje foi faxina e segurança: mensagem recebida no WhatsApp com script (foto, documento, áudio ou SVG disfarçado) é barrada, o arquivo é conferido pelos bytes e não pelo que o remetente diz, foto do cliente chega borrada até você clicar, arquivo gigante que mente o tamanho é recusado, a IA não repassa as próprias regras para quem pede, o servidor recusa o ataque *node2shell* (CVE-2026-111497, falha do Brotli no Node), e o painel ganhou CSP sem script inline. Tudo testado com as ferramentas da seção [Segurança testada](#segurança-testada).
+- **02/12/2026 · Sou eu de novo.** ⚠️ **Correção de segurança, atualize:** rotas da API escritas com maiúsculas (`/API/...`) respondiam sem login; quem tem instalação exposta na internet deve atualizar e trocar o token do MCP, as chaves `zf_` e as credenciais salvas em Conexões. A conversa agora atualiza sozinha (sem F5). O botão **Follow-up** coloca a mensagem no campo para você revisar antes de enviar, e o modelo dele fica em **Respostas automáticas** (com chave de IA, a IA reescreve a partir dele). O webhook (Evolution, Z-API, UAZAPI) ignora grupo, status e mensagem do próprio número, e o cliente não recebe mais o aviso interno "configure sua chave". O SDK de rastreamento volta a entregar eventos de sites de outra origem. Achados do [@xCONEx](https://github.com/xCONEx), do [@gabrielfpassos02-debug](https://github.com/gabrielfpassos02-debug) e do pessoal no X; as correções foram reescritas aqui, com teste. Valeu!
+- **02/12/2026 · Atendimento mais humano.** A IA espera o cliente terminar de mandar mensagens seguidas e responde a sequência inteira de uma vez. Quando você responde (pelo ZapFlow, com Pix ou direto do celular), a IA pausa naquele contato; o botão **Pausar IA / Devolver para IA** fica no topo da conversa. Respostas automáticas saem com "digitando..." e uma de cada vez por contato. Áudio (com transcrição, se configurada em Conexões → Transcrição), foto e documento recebidos entram na conversa. Conversas usáveis no celular, telas carregadas sob demanda e fontes servidas pelo próprio ZapFlow. Ideias do [@WalissonVinicius](https://github.com/WalissonVinicius).
+- **02/12/2026 · Auditoria de bugs e segurança.** Webhook do WhatsApp com token (⚠️ quem usa gateway precisa trocar a URL, veja [WhatsApp](#whatsapp)), token de integração que só vale na `/api/v1`, CORS só da própria origem, XSS na Consulta, Pix com txid único e chave normalizada, pagamento acima do saldo bloqueado, estoque certo ao mudar quantidade ou reabrir pedido, "hoje" e agenda no fuso configurado, mensagem repetida ignorada, QR que reconecta sozinho ao reiniciar, WAHA recebendo mensagens, resposta que não saiu marcada como "não enviada" e `npm test` rodando no GitHub. Os achados vieram da auditoria do [@WalissonVinicius](https://github.com/WalissonVinicius). Valeu, Walisson!
+- **02/12/2026 · Rodando no servidor.** Botões de copiar (Pix, links, redirect do Google) agora funcionam mesmo abrindo por `http://IP:4180`, o microfone explica quando falta HTTPS, o limite de login não é mais driblado com cabeçalho falso e a imagem Docker importa relatório em PDF. Veja [Num servidor (VPS), use um domínio com HTTPS](#num-servidor-vps-use-um-domínio-com-https).
+- **02/12/2026 · Docker e Dokploy.** O ZapFlow agora sobe com um comando no Docker, ou direto do GitHub no Dokploy, com os dados num volume. A ideia veio do [@Isaaccelso](https://github.com/Isaaccelso). Valeu, Isaac!
 - **02/12/2026 · Instalador.** `instalar.sh` (Mac/Linux) e `instalar.ps1` (Windows) instalam ou atualizam o Node.js sozinhos. E o `npm install` agora avisa com clareza quando o Node é antigo demais.
 
 ## Sobre
@@ -98,7 +113,9 @@ Duas formas de conectar, em **Configurações → Conexões**:
 
 > ⚠️ **Baileys não é oficial.** Ele imita o WhatsApp Web e não tem aval da Meta: disparo em massa ou automação agressiva pode bloquear o número. Para CRM em produção use a API oficial; o QR serve para testar ou para volume baixo num número secundário.
 
-O mesmo webhook aceita payloads genéricos de Evolution, Z-API, UAZAPI e WAHA.
+O mesmo webhook aceita payloads de Evolution, Z-API, UAZAPI e WAHA.
+
+> 🔐 **O webhook tem token.** Sem a assinatura da Meta, a mensagem só entra se vier com o token secreto (`?token=zwh_...` na URL ou no header `X-ZapFlow-Token`). Copie a URL completa em **Conexões → WhatsApp** e cadastre no seu gateway. **Se você já usava Evolution, Z-API, UAZAPI ou WAHA, troque a URL cadastrada pela nova**, senão as mensagens param de chegar.
 
 ### Respostas automáticas
 
@@ -108,6 +125,8 @@ No **Inbox**, o botão do robô 🤖 abre o painel de respostas automáticas. To
 2. **Fora do horário** — avisa quando chega fora do expediente configurado (horário de Brasília), no máximo uma vez a cada N minutos por contato.
 3. **Boas-vindas** — primeira mensagem de um contato novo.
 4. **IA** — se nenhuma regra bloqueou, o agente de IA responde (precisa da chave BYOK).
+
+A IA espera o cliente ficar alguns segundos sem mandar nada (padrão: 8) e responde tudo de uma vez. Quando um atendente responde, regras e IA pausam naquele contato (padrão: 12 horas). As duas coisas se ajustam no mesmo painel. Mensagens que você manda pelo celular entram na conversa só para quem já é contato do CRM: conversa pessoal não vira lead.
 
 Use `{nome}` no texto para o primeiro nome do cliente. As respostas aparecem na conversa com a etiqueta **Resposta automática**; as da IA, com a etiqueta **IA**. API: `GET/POST /api/settings/auto-reply` e `POST /api/settings/auto-reply/test`.
 
@@ -169,7 +188,7 @@ Abra <http://127.0.0.1:4180>. Se o Node for antigo, o `npm ci` para e explica co
 
 ### Docker e Dokploy
 
-O repositório tem um `Dockerfile` (contribuição do [@Isaaccelso](https://github.com/Isaaccelso)). A imagem é montada e testada automaticamente no GitHub a cada atualização.
+O repositório tem um `Dockerfile` (ideia do [@Isaaccelso](https://github.com/Isaaccelso)). A imagem é montada e testada automaticamente no GitHub a cada atualização.
 
 ```bash
 docker build -t zapflow .
@@ -190,6 +209,20 @@ O servidor usa `HOST=0.0.0.0` por padrão e a porta `4180`. Para alterar:
 ```bash
 HOST=0.0.0.0 PORT=4180 npm start
 ```
+
+### Num servidor (VPS), use um domínio com HTTPS
+
+Abrir o ZapFlow por `http://IP-do-servidor:4180` funciona para dar uma olhada, mas o navegador bloqueia algumas coisas fora do HTTPS:
+
+| Recurso | Por `http://IP:4180` | Por `https://seu-dominio` |
+| --- | --- | --- |
+| Gravar áudio pelo microfone | ❌ o navegador não libera o microfone | ✅ |
+| Google Agenda e Meet | ❌ o Google só aceita redirect em HTTPS (ou `127.0.0.1`) | ✅ cadastre `https://seu-dominio/api/integrations/google-calendar/callback` |
+| Webhook da API oficial da Meta | ❌ a Meta exige HTTPS | ✅ `https://seu-dominio/api/whatsapp/webhook` |
+| Rastreamento em sites externos | ❌ | ✅ |
+| WhatsApp por QR, CRM, IA, Pix | ✅ | ✅ |
+
+Coloque um proxy com HTTPS na frente: o do Dokploy ou Coolify, Caddy (`seu-dominio { reverse_proxy 127.0.0.1:4180 }`) ou Nginx com Let's Encrypt. O ZapFlow lê o `X-Forwarded-Proto` e o `X-Forwarded-For` do proxy quando ele está na mesma máquina ou na rede privada (Docker, Dokploy). Se o seu proxy estiver em outro endereço, informe-o em `TRUST_PROXY` (IP, faixa ou número de saltos).
 
 ### Desenvolvimento
 
@@ -217,6 +250,16 @@ Na primeira vez que abre, o ZapFlow mostra o onboarding, e a criação da conta 
 
 Modelos padrão por provedor: Claude `claude-sonnet-5-5`, OpenAI `gpt-5-mini`, Gemini `gemini-flash-latest`, Grok `grok-4.3`, DeepSeek `deepseek-chat`. Se uma configuração antiga tiver um modelo que o provedor já aposentou (Claude 3.x, Gemini 1.x/2.0, Grok 2/3), o ZapFlow troca sozinho pelo padrão.
 
+### Esqueceu a senha?
+
+No computador ou servidor onde o ZapFlow roda, na pasta do projeto:
+
+```bash
+npm run redefinir-senha
+```
+
+Ele mostra as contas, pede a senha nova (sem mostrar na tela) e encerra as sessões abertas. No Docker: `docker exec -it <container> npm run redefinir-senha`.
+
 ## Configuração das integrações
 
 As conexões são configuradas no próprio ZapFlow, em **Configurações → Conexões**. Chaves de IA, WhatsApp, voz e outros serviços são opcionais e dependem do recurso que se deseja usar.
@@ -238,18 +281,13 @@ O WhatsApp precisa ser pareado com a sessão local. As credenciais OAuth e de pr
 | `npm run build` | Gera a interface de produção em `dist/`. |
 | `npm run typecheck` | Verifica os tipos TypeScript sem emitir arquivos. |
 | `npm start` | Inicia o servidor Express e serve a aplicação. |
+| `npm test` | Roda todos os `scripts/test-*.mjs`, cada um isolado e com o banco em memória. |
 
-Os testes de regressão existentes são scripts independentes em `scripts/` e devem ser executados com Node, por exemplo:
+Os testes de regressão são scripts independentes em `scripts/`. Para rodar um só:
 
 ```bash
 NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-finance-3.0.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-tracking-3.0.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-catalog-3.0.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-final-polish-01.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-final-polish-03.mjs
 ```
-
-Os scripts de teste mais recentes usam uma base em memória quando executados com a configuração de teste prevista no próprio script. Não há comando `npm test` declarado no momento.
 
 ## Estrutura do projeto
 
@@ -277,6 +315,48 @@ Ao instalar ou usar o ZapFlow você concorda com os [Termos de Uso](./TERMOS-DE-
 - O endpoint MCP usa um token gerenciado pelo ZapFlow. Trate-o como senha e não o compartilhe publicamente.
 - Este projeto não inclui credenciais de Google, provedores de IA, plataformas de anúncios ou contas de WhatsApp.
 
+### Segurança testada
+
+Antes de cada atualização o ZapFlow passa por ferramentas abertas de segurança e de invasão, rodando contra uma instalação local. Última rodada: **04/12/2026**.
+
+| Ferramenta | O que testa | Resultado |
+|---|---|---|
+| [gitleaks](https://github.com/gitleaks/gitleaks) | Senhas, chaves e tokens no código e em todo o histórico do git | ✅ Nenhum segredo real |
+| [npm audit](https://docs.npmjs.com/cli/commands/npm-audit) | Dependências com falha conhecida | ✅ 0 vulnerabilidades |
+| [Trivy](https://github.com/aquasecurity/trivy) | Dependências, Dockerfile e segredos | ✅ 0 vulnerabilidades, Dockerfile limpo |
+| [Semgrep](https://github.com/semgrep/semgrep) | Trechos de código perigosos (injeção, XSS, criptografia, redirecionamento) | ✅ Nada grave; avisos revisados um a um |
+| [sqlmap](https://github.com/sqlmapproject/sqlmap) | Injeção de SQL nas buscas e no login | ✅ Nenhuma injeção |
+| [Nuclei](https://github.com/projectdiscovery/nuclei) | Falhas conhecidas e configuração errada do servidor | ✅ Achou o *node2shell* (CVE-2026-111497, falha do Brotli dentro do Node): o ZapFlow agora recusa corpo em Brotli. Sobraram só itens informativos |
+| [OWASP ZAP](https://github.com/zaproxy/zaproxy) | Ataque web automático: navega pelo sistema e tenta invadir | ✅ Nenhuma falha. CSP sem script inline; ficaram 2 avisos aceitos de propósito: estilo inline (usado na impressão A4) e foto de catálogo vinda de qualquer site https |
+| Teste próprio ([`test-seguranca-midia-recebida`](scripts/test-seguranca-midia-recebida.mjs)) | Ataque **pelas mensagens do WhatsApp**: foto, documento e áudio com script, SVG, arquivo gigante mentindo o tamanho, nome de arquivo malicioso, comando escondido para a IA | ✅ Tudo barrado: o tipo do arquivo é conferido pelos bytes, o que não bate só baixa, mídia abre em caixa de areia, foto do cliente chega borrada até clicar e a IA não repassa as próprias regras |
+
+Achou uma falha? Abra uma [issue](../../issues) descrevendo o problema (sem publicar dados de ninguém) que a gente corrige.
+
+#### Vai subir o ZapFlow numa VPS? Proteja o seu CRM! 🛡️
+
+Os testes acima garantem o **código**. O **seu servidor** é com você: cada VPS tem um firewall, um domínio, um proxy e uma senha diferentes. Então, antes de colocar clientes de verdade lá dentro, faça a sua parte:
+
+1. **Mantenha o Node.js atualizado** (o Docker oficial já usa a imagem `node:24`; atualize a imagem de tempos em tempos).
+1. **Use HTTPS com domínio** (veja [Num servidor (VPS), use um domínio com HTTPS](#num-servidor-vps-use-um-domínio-com-https)) e senha forte no admin.
+2. **Feche as portas** que não precisam ficar abertas. Deixe só a 443 (e a do SSH, de preferência com chave). Se não quiser abrir porta nenhuma, o [cloudflared](https://github.com/cloudflare/cloudflared) publica o ZapFlow por um túnel.
+3. **Rode os seus próprios testes de vulnerabilidade** contra a **sua** instalação, com as mesmas ferramentas da tabela:
+
+```bash
+# segredos no seu código/pasta
+gitleaks dir .
+# dependências e Dockerfile
+trivy fs --scanners vuln,misconfig,secret .
+# falhas conhecidas e configuração do servidor
+nuclei -u https://seu-dominio.com.br -as
+# ataque web automático
+zap.sh -cmd -quickurl https://seu-dominio.com.br -quickout relatorio.json
+```
+
+> ⚠️ Rode essas ferramentas **só no seu próprio servidor**. Testar sistema de outra pessoa sem autorização é crime (Lei 12.737/2012).
+
+**Resultado de scanner do seu servidor não é bug do ZapFlow.** Cabeçalho faltando no seu proxy, porta aberta na sua VPS ou certificado vencido se resolvem na sua configuração: ajuste do seu jeito. Issue de vulnerabilidade é para falha **no código**, com o passo a passo para reproduzir numa instalação nova.
+
+
 ## Documentação relacionada
 
 - [Termos de Uso](./TERMOS-DE-USO.md)
@@ -290,6 +370,13 @@ Ao instalar ou usar o ZapFlow você concorda com os [Termos de Uso](./TERMOS-DE-
 
 ZapFlow OS é desenvolvido por [Matheus Mongarde](https://github.com/matheusmongarde).
 
+### Contribuições
+
+- [@Isaaccelso](https://github.com/Isaaccelso): a ideia do Docker e do Dokploy.
+- [@WalissonVinicius](https://github.com/WalissonVinicius): auditoria de bugs e segurança e as ideias de atendimento humano (IA que espera o cliente, pausa com o atendente, mídia na conversa) (achados reportados).
+- [@euchicosousa](https://github.com/euchicosousa): achou o erro de `max_tokens` nos modelos novos da OpenAI, como o GPT-6 ([issue #46](https://github.com/matheusmongarde/zapflow/issues/46), 03/12/2026).
+- [@Verifiedlabs](https://github.com/Verifiedlabs): pesquisa de segurança e aviso responsável sobre o filtro de endereços internos ([issue #47](https://github.com/matheusmongarde/zapflow/issues/47), 03/12/2026).
+
 ### Dedicatória
 
 Este projeto é dedicado ao **Achilles** ([@achillessjunior](https://x.com/achillessjunior)), que acreditou no ZapFlow e bancou a reta final para ele sair do papel. Obrigado, irmão.
@@ -297,3 +384,15 @@ Este projeto é dedicado ao **Achilles** ([@achillessjunior](https://x.com/achil
 ### Comunidade
 
 Entre no [grupo do WhatsApp](https://chat.whatsapp.com/Ls9XNiIPoM0LmLYgsHRfPV) para trocar automações, tirar dúvidas e receber as novidades primeiro.
+
+## Bugs e PRs
+
+**Este projeto é de vocês.** O código está inteiro aqui, de graça. Baixe, modifique, adapte para o seu cliente, venda, monte sua empresa em cima dele e vá ganhar dinheiro. Sério, fique à vontade: foi para isso que ele foi aberto.
+
+**Não aceitamos Pull Requests.** 🙏 Não é falta de humildade: PR foge do escopo do projeto e atrapalha o desenvolvimento local. Quer algo diferente? Faça um fork e deixe do seu jeito. Os Pull Requests estão desligados neste repositório.
+
+**Achou um bug ou um problema?** Abra uma [issue](../../issues) contando o que aconteceu e como reproduzir. A gente vai ter o maior prazer do mundo em corrigir. 💚
+
+**Não colocamos empresas comerciais nos nossos projetos.** Todas as funções são grátis, 0800, para todo mundo. Integração, patrocínio ou serviço pago de terceiro não entra, nem por PR nem por issue.
+
+**Bots abrindo PR e issue automática:** economizem seus tokens. Vão ser fechados sem leitura. 😄

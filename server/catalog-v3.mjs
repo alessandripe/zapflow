@@ -4,7 +4,7 @@
 // Agnóstico a segmento: funciona de loja online a serviços, agro ou food.
 // ============================================================================
 
-import { db, getSetting, setSetting, uid } from './db.mjs';
+import { db, getSetting, localDay, setSetting, uid } from './db.mjs';
 import { createFinancialEntry } from './finance-v3.mjs';
 import { getWhatsAppStatus, sendWhatsAppText } from './baileys.mjs';
 
@@ -1079,6 +1079,12 @@ export function applyOrderStockLifecycle(order, event, { actor = 'system', skipT
 
     let nextState = curState;
     const lowStockAlerts = [];
+    // Pedido cancelado e reaberto precisa de movimentos novos: as chaves de dedupe ganham
+    // o ciclo (quantos movimentos de cancelamento o pedido já teve). No 1º ciclo a chave é a de sempre.
+    const cancelMoves = db
+      .prepare("SELECT COUNT(*) AS c FROM stock_movements WHERE dedupe_key LIKE 'ord_cancel_%' AND dedupe_key LIKE ?")
+      .get(`%:${order.id}:%`).c;
+    const key = (base) => (cancelMoves ? `${base}:c${cancelMoves}` : base);
 
     if (event === 'created') {
       if (curState === 'reserved' || curState === 'deducted') {
@@ -1095,7 +1101,7 @@ export function applyOrderStockLifecycle(order, event, { actor = 'system', skipT
           unit_cost: item.unit_cost,
           reference_type: item.from_composition ? 'composition' : 'order',
           reference_id: order.id,
-          dedupe_key: `ord_${mode}:${order.id}:${item.product_id}`,
+          dedupe_key: key(`ord_${mode}:${order.id}:${item.product_id}`),
           notes:
             mode === 'reserve'
               ? `Reserva pedido #${order.id} (${order.customer_name})`
@@ -1129,7 +1135,7 @@ export function applyOrderStockLifecycle(order, event, { actor = 'system', skipT
             unit: item.unit,
             reference_type: 'order',
             reference_id: order.id,
-            dedupe_key: `ord_rel_confirm:${order.id}:${item.product_id}`,
+            dedupe_key: key(`ord_rel_confirm:${order.id}:${item.product_id}`),
             notes: `Liberação de reserva na execução do pedido #${order.id}`,
             actor,
             skipTransaction: true,
@@ -1143,7 +1149,7 @@ export function applyOrderStockLifecycle(order, event, { actor = 'system', skipT
           unit_cost: item.unit_cost,
           reference_type: item.from_composition ? 'composition' : 'order',
           reference_id: order.id,
-          dedupe_key: `ord_deduct:${order.id}:${item.product_id}`,
+          dedupe_key: key(`ord_deduct:${order.id}:${item.product_id}`),
           notes: `Consumo confirmado pedido #${order.id} (${order.customer_name})`,
           actor,
           skipTransaction: true,
@@ -1163,7 +1169,7 @@ export function applyOrderStockLifecycle(order, event, { actor = 'system', skipT
             unit: item.unit,
             reference_type: 'order',
             reference_id: order.id,
-            dedupe_key: `ord_cancel_rel:${order.id}:${item.product_id}`,
+            dedupe_key: key(`ord_cancel_rel:${order.id}:${item.product_id}`),
             notes: `Reserva liberada por cancelamento do pedido #${order.id}`,
             actor,
             skipTransaction: true,
@@ -1177,7 +1183,7 @@ export function applyOrderStockLifecycle(order, event, { actor = 'system', skipT
             unit_cost: item.unit_cost,
             reference_type: 'order',
             reference_id: order.id,
-            dedupe_key: `ord_cancel_ret:${order.id}:${item.product_id}`,
+            dedupe_key: key(`ord_cancel_ret:${order.id}:${item.product_id}`),
             notes: `Devolução de estoque por cancelamento do pedido #${order.id}`,
             actor,
             skipTransaction: true,
@@ -1704,8 +1710,8 @@ export function receivePurchaseOrder(poId, { dueDate = null, markPaid = false, a
           origin_type: 'restock',
           origin_ref_id: po.id,
           amount: po.total_amount,
-          competence_date: now.slice(0, 10),
-          due_date: dueDate || now.slice(0, 10),
+          competence_date: localDay(now),
+          due_date: dueDate || localDay(now),
         },
         { actor }
       );
